@@ -1,0 +1,14 @@
+{
+  "name": "meet-rec-studio",
+  "version": "1.0.0",
+  "description": "Sweet & Short Live Meeting Recorder with Online/Offline Audience Q&A Queue",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "express": "^4.21.2",
+    "qrcode": "^1.5.4",
+    "socket.io": "^4.8.1"
+  }
+}
