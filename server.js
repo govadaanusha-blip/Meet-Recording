@@ -49,21 +49,31 @@ function getLanIp() {
 }
 
 app.use(express.static(path.join(__dirname, 'public')));
+app.use(express.static(__dirname));
+
+function resolvePage(filename) {
+  const inPublic = path.join(__dirname, 'public', filename);
+  if (fs.existsSync(inPublic)) return inPublic;
+  const inRoot = path.join(__dirname, filename);
+  if (fs.existsSync(inRoot)) return inRoot;
+  console.error(`Missing ${filename}. Files in __dirname:`, fs.readdirSync(__dirname));
+  return inPublic;
+}
 
 app.get('/', (req, res) => {
-  res.sendFile(path.join(__dirname, 'public', 'host.html'));
+  res.sendFile(resolvePage('host.html'));
 });
 
 app.get('/host', (req, res) => {
-  res.sendFile(path.join(__dirname, 'public', 'host.html'));
+  res.sendFile(resolvePage('host.html'));
 });
 
 app.get('/join', (req, res) => {
-  res.sendFile(path.join(__dirname, 'public', 'join.html'));
+  res.sendFile(resolvePage('join.html'));
 });
 
 app.get('/join/:roomId', (req, res) => {
-  res.sendFile(path.join(__dirname, 'public', 'join.html'));
+  res.sendFile(resolvePage('join.html'));
 });
 
 app.get('/api/info', (req, res) => {
