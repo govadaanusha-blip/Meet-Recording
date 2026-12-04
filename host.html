@@ -1,0 +1,1045 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Meet Rec Studio — Host & Operator</title>
+  <script src="/socket.io/socket.io.js"></script>
+  <script src="https://accounts.google.com/gsi/client" async defer></script>
+  <style>
+    :root {
+      --bg: #0b1120;
+      --panel: #111827;
+      --panel-2: #1e293b;
+      --border: #334155;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --accent: #3b82f6;
+      --green: #10b981;
+      --red: #ef4444;
+      --amber: #f59e0b;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+    }
+    header {
+      background: var(--panel);
+      border-bottom: 1px solid var(--border);
+      padding: 14px 24px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .brand { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+    .brand h1 { font-size: 1.15rem; font-weight: 700; letter-spacing: 0.2px; }
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 5px 12px;
+      border-radius: 999px;
+      font-size: 0.82rem;
+      font-weight: 600;
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+    }
+    .badge.rec { background: rgba(239,68,68,0.18); border-color: var(--red); color: #fca5a5; }
+    .badge.paused { background: rgba(245,158,11,0.18); border-color: var(--amber); color: #fcd34d; }
+    .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--muted); }
+    .badge.rec .dot { background: var(--red); animation: pulse 1s infinite; }
+    .badge.paused .dot { background: var(--amber); }
+    @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.3; } }
+
+    .header-right { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+    select, button, input[type="text"] {
+      font-family: inherit;
+      font-size: 0.88rem;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--panel-2);
+      color: var(--text);
+      padding: 8px 14px;
+    }
+    button { cursor: pointer; transition: 0.15s ease; }
+    button:hover:not(:disabled) { filter: brightness(1.15); }
+    button:disabled { opacity: 0.45; cursor: not-allowed; }
+    .btn-primary { background: var(--accent); border-color: var(--accent); font-weight: 600; }
+    .btn-green { background: var(--green); border-color: var(--green); color: #052e16; font-weight: 700; }
+    .btn-red { background: var(--red); border-color: var(--red); color: #fff; font-weight: 600; }
+    .btn-amber { background: var(--amber); border-color: var(--amber); color: #1f1400; font-weight: 700; }
+
+    main {
+      flex: 1;
+      display: grid;
+      grid-template-columns: 1.5fr 1fr;
+      gap: 18px;
+      padding: 18px 24px;
+      max-width: 1500px;
+      width: 100%;
+      margin: 0 auto;
+    }
+    @media (max-width: 980px) { main { grid-template-columns: 1fr; } }
+
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    .card-title {
+      font-size: 0.9rem;
+      font-weight: 700;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: 0.6px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    /* Big Status Banner */
+    .status-banner {
+      padding: 14px 18px;
+      border-radius: 12px;
+      font-size: 1.08rem;
+      font-weight: 700;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      background: rgba(16,185,129,0.12);
+      border: 1px solid rgba(16,185,129,0.35);
+      color: #6ee7b7;
+    }
+    .status-banner.question-live {
+      background: rgba(239,68,68,0.2);
+      border-color: var(--red);
+      color: #fecaca;
+      animation: glow 1.5s infinite alternate;
+    }
+    .status-banner.on-break {
+      background: rgba(245,158,11,0.16);
+      border-color: var(--amber);
+      color: #fde68a;
+    }
+    @keyframes glow {
+      from { box-shadow: 0 0 0 rgba(239,68,68,0.2); }
+      to { box-shadow: 0 0 18px rgba(239,68,68,0.45); }
+    }
+
+    .video-wrap {
+      position: relative;
+      background: #020617;
+      border-radius: 12px;
+      overflow: hidden;
+      aspect-ratio: 16 / 9;
+      border: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    video { width: 100%; height: 100%; object-fit: cover; }
+    .video-placeholder, .cam-off-overlay {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-direction: column;
+      gap: 8px;
+      color: var(--muted);
+      font-size: 0.95rem;
+      text-align: center;
+      padding: 20px;
+      background: rgba(2,6,23,0.88);
+    }
+
+    .meters { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+    .meter-box { background: var(--panel-2); padding: 10px 12px; border-radius: 10px; }
+    .meter-label { font-size: 0.78rem; color: var(--muted); margin-bottom: 6px; display: flex; justify-content: space-between; }
+    .meter-bar-bg { height: 8px; background: #0f172a; border-radius: 99px; overflow: hidden; }
+    .meter-bar { height: 100%; width: 0%; background: var(--green); transition: width 0.08s linear; }
+
+    .controls-row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+    .break-bar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      padding: 10px 12px;
+      background: var(--panel-2);
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      align-items: center;
+    }
+    .break-bar span { font-size: 0.82rem; color: var(--muted); font-weight: 600; margin-right: 4px; }
+
+    .toggles { display: flex; flex-wrap: wrap; gap: 16px; padding-top: 6px; border-top: 1px solid var(--border); }
+    label.toggle { display: flex; align-items: center; gap: 8px; font-size: 0.86rem; color: #cbd5e1; cursor: pointer; }
+    label.toggle input { width: 16px; height: 16px; accent-color: var(--accent); }
+
+    /* Right Panel */
+    .qr-box {
+      display: flex;
+      gap: 14px;
+      align-items: center;
+      background: var(--panel-2);
+      padding: 12px;
+      border-radius: 12px;
+    }
+    .qr-box img { width: 112px; height: 112px; border-radius: 8px; background: #fff; padding: 4px; }
+    .qr-info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
+    .url-text {
+      font-size: 0.78rem;
+      color: #93c5fd;
+      word-break: break-all;
+      background: #0f172a;
+      padding: 6px 8px;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+    }
+
+    .drive-box {
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .active-card {
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .active-card.live { border-color: var(--green); background: rgba(16,185,129,0.1); }
+
+    .queue-list { display: flex; flex-direction: column; gap: 8px; max-height: 220px; overflow-y: auto; }
+    .queue-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      background: var(--panel-2);
+      padding: 10px 12px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+    }
+    .loc-tag {
+      font-size: 0.72rem;
+      padding: 2px 7px;
+      border-radius: 999px;
+      background: #0f172a;
+      color: var(--muted);
+      margin-left: 6px;
+    }
+    .loc-tag.online { color: #93c5fd; border: 1px solid #1d4ed8; }
+    .loc-tag.offline { color: #fcd34d; border: 1px solid #b45309; }
+
+    .saved-list { display: flex; flex-direction: column; gap: 6px; max-height: 150px; overflow-y: auto; font-size: 0.84rem; }
+    .saved-item {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      background: var(--panel-2);
+      padding: 8px 10px;
+      border-radius: 8px;
+    }
+    .saved-item a { color: #60a5fa; text-decoration: none; font-weight: 600; }
+    .warn-note { font-size: 0.78rem; color: #fbbf24; background: rgba(245,158,11,0.12); padding: 8px 10px; border-radius: 8px; border: 1px solid rgba(245,158,11,0.3); }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <h1>🎙️ Meet Rec Studio</h1>
+      <span id="recBadge" class="badge"><span class="dot"></span> <span id="recTimer">NOT RECORDING</span></span>
+      <span id="partBadge" class="badge">Part #0</span>
+    </div>
+    <div class="header-right">
+      <span id="participantBadge" class="badge">👥 0 Connected</span>
+      <select id="modeSelect" title="Question Approval Mode">
+        <option value="operator">Mode: Host Approval (Raise Hand)</option>
+        <option value="auto">Mode: Instant First-Come</option>
+      </select>
+    </div>
+  </header>
+
+  <main>
+    <!-- Left Column: Video, Break Controls & Recording -->
+    <section class="card">
+      <div id="statusBanner" class="status-banner">
+        <span id="bannerText">🟢 Session Active — Speaker is Talking</span>
+        <span id="bannerSub" style="font-size:0.85rem; opacity:0.85;">Audience can raise hand anytime</span>
+      </div>
+
+      <div class="video-wrap">
+        <video id="previewVideo" autoplay muted playsinline></video>
+        <div id="videoPlaceholder" class="video-placeholder">
+          Click <b>"1. Setup Camera & Mic"</b> below to start preview.
+        </div>
+        <div id="camOffOverlay" class="cam-off-overlay" style="display:none;">
+          <div style="font-size:2rem;">🚫📹</div>
+          <div><b>Camera is OFF (Break Mode)</b></div>
+          <div style="font-size:0.82rem;">Click "Camera: OFF" below to turn video back ON.</div>
+        </div>
+      </div>
+
+      <!-- Independent Camera / Mic / Break Controls -->
+      <div class="break-bar">
+        <span>Break & Quick Controls:</span>
+        <button id="btnToggleCam" disabled>📹 Camera: ON</button>
+        <button id="btnToggleMic" disabled>🎤 Speaker Mic: ON</button>
+        <button id="btnPauseRec" class="btn-amber" disabled>⏸️ Pause Recording</button>
+      </div>
+
+      <div class="meters">
+        <div class="meter-box">
+          <div class="meter-label"><span>🎤 Speaker Mic</span><span id="spkStatus">Off</span></div>
+          <div class="meter-bar-bg"><div id="spkMeter" class="meter-bar"></div></div>
+        </div>
+        <div class="meter-box">
+          <div class="meter-label"><span>🙋 Audience Question Mic</span><span id="audStatus">Idle</span></div>
+          <div class="meter-bar-bg"><div id="audMeter" class="meter-bar" style="background: var(--amber);"></div></div>
+        </div>
+      </div>
+
+      <div class="controls-row">
+        <button id="btnInit" class="btn-primary">1. Setup Camera & Mic</button>
+        <button id="btnRecord" class="btn-green" disabled>2. Start Recording</button>
+        <button id="btnSaveNow" disabled>💾 Save Part Now</button>
+        <button id="btnStop" class="btn-red" disabled>⏹ Stop & Finish</button>
+        <select id="chunkIntervalSelect" title="Auto-Save Interval">
+          <option value="30">Auto-Save Every: 30 mins</option>
+          <option value="15">Auto-Save Every: 15 mins</option>
+          <option value="5">Auto-Save Every: 5 mins</option>
+          <option value="1">Auto-Save Every: 1 min (Quick Test)</option>
+        </select>
+      </div>
+
+      <div class="toggles">
+        <label class="toggle">
+          <input type="checkbox" id="chkPlayHall" checked />
+          🔊 Play Audience Questions on Hall/Laptop Speakers
+        </label>
+        <label class="toggle">
+          <input type="checkbox" id="chkStreamOnline" checked />
+          📡 Stream Speaker Audio to Online Listeners
+        </label>
+      </div>
+
+      <div>
+        <div class="card-title" style="margin-bottom:8px;">Saved Recording Parts (Downloads + Google Drive)</div>
+        <div id="savedList" class="saved-list">
+          <div style="color:var(--muted);">No recording parts saved yet.</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Right Column: QR Code, Google Drive & Q&A Queue -->
+    <section style="display:flex; flex-direction:column; gap:18px;">
+      <div class="card">
+        <div class="card-title">Audience Join QR & Link</div>
+        <div class="qr-box">
+          <img id="qrImg" alt="QR Code" src="" />
+          <div class="qr-info">
+            <div class="url-text" id="joinUrlText">Loading...</div>
+            <div style="display:flex; gap:8px;">
+              <button id="btnCopyUrl" style="flex:1;">📋 Copy Join Link</button>
+            </div>
+          </div>
+        </div>
+        <div id="httpsWarn" class="warn-note" style="display:none;"></div>
+      </div>
+
+      <!-- Google Drive Auto-Save Card -->
+      <div class="card">
+        <div class="card-title">
+          <span>☁️ Save Location / Google Drive</span>
+          <span id="driveBadge" style="font-size:0.75rem; color:var(--muted);">Downloads Folder</span>
+        </div>
+        <div class="drive-box">
+          <button id="btnPickFolder" class="btn-green" style="width:100%;">📁 Choose Save Folder (Google Drive Sync / PC)</button>
+          <details style="margin-top:4px;">
+            <summary style="font-size:0.78rem; color:#93c5fd; cursor:pointer;">Advanced: Connect Google Drive Web API (Client ID)</summary>
+            <div style="display:flex; gap:8px; margin-top:8px;">
+              <input type="text" id="driveClientId" placeholder="Paste xxxx.apps.googleusercontent.com (Not Gmail)" style="flex:1; font-size:0.78rem;" />
+              <button id="btnConnectDrive" class="btn-primary" style="white-space:nowrap;">Connect</button>
+            </div>
+          </details>
+          <div id="driveStatusText" style="font-size:0.78rem; color:var(--muted);">
+            Default: saves to your Laptop <b>Downloads</b> folder. Or click above to pick your Google Drive folder directly!
+          </div>
+        </div>
+      </div>
+
+      <div class="card" style="flex:1;">
+        <div class="card-title">
+          <span>Active Question</span>
+        </div>
+        <div id="activeSpeakerBox" class="active-card">
+          <span style="color:var(--muted);">No one is asking a question right now.</span>
+        </div>
+
+        <div class="card-title" style="margin-top:6px;">
+          <span>✋ Raised Hands Queue</span>
+          <span id="queueCount" style="font-size:0.8rem; color:var(--amber);">0 waiting</span>
+        </div>
+        <div id="queueList" class="queue-list">
+          <div style="color:var(--muted); font-size:0.88rem;">Queue is empty.</div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <audio id="remoteAudioSink" autoplay muted playsinline style="display:none;"></audio>
+
+  <script>
+    const ROOM_ID = new URLSearchParams(location.search).get('room') || 'main';
+    const socket = io();
+    const ICE_CONFIG = {
+      iceServers: [
+        { urls: 'stun:stun.l.google.com:19302' },
+        { urls: 'stun:stun1.l.google.com:19302' }
+      ]
+    };
+
+    // UI Elements
+    const previewVideo = document.getElementById('previewVideo');
+    const videoPlaceholder = document.getElementById('videoPlaceholder');
+    const camOffOverlay = document.getElementById('camOffOverlay');
+    const btnInit = document.getElementById('btnInit');
+    const btnRecord = document.getElementById('btnRecord');
+    const btnPauseRec = document.getElementById('btnPauseRec');
+    const btnSaveNow = document.getElementById('btnSaveNow');
+    const btnStop = document.getElementById('btnStop');
+    const btnToggleCam = document.getElementById('btnToggleCam');
+    const btnToggleMic = document.getElementById('btnToggleMic');
+    const chunkIntervalSelect = document.getElementById('chunkIntervalSelect');
+    const modeSelect = document.getElementById('modeSelect');
+    const chkPlayHall = document.getElementById('chkPlayHall');
+    const chkStreamOnline = document.getElementById('chkStreamOnline');
+    const recBadge = document.getElementById('recBadge');
+    const recTimerEl = document.getElementById('recTimer');
+    const partBadge = document.getElementById('partBadge');
+    const participantBadge = document.getElementById('participantBadge');
+    const statusBanner = document.getElementById('statusBanner');
+    const bannerText = document.getElementById('bannerText');
+    const bannerSub = document.getElementById('bannerSub');
+    const spkMeter = document.getElementById('spkMeter');
+    const audMeter = document.getElementById('audMeter');
+    const spkStatus = document.getElementById('spkStatus');
+    const audStatus = document.getElementById('audStatus');
+    const activeSpeakerBox = document.getElementById('activeSpeakerBox');
+    const queueList = document.getElementById('queueList');
+    const queueCount = document.getElementById('queueCount');
+    const savedList = document.getElementById('savedList');
+    const remoteAudioSink = document.getElementById('remoteAudioSink');
+
+    // Google Drive / Save Folder Elements
+    const btnPickFolder = document.getElementById('btnPickFolder');
+    const driveClientIdInput = document.getElementById('driveClientId');
+    const btnConnectDrive = document.getElementById('btnConnectDrive');
+    const driveBadge = document.getElementById('driveBadge');
+    const driveStatusText = document.getElementById('driveStatusText');
+
+    driveClientIdInput.value = localStorage.getItem('meetrec_gdrive_client_id') || '';
+    let googleAccessToken = null;
+    let tokenClient = null;
+    let selectedDirHandle = null;
+
+    btnPickFolder.onclick = async () => {
+      if (!window.showDirectoryPicker) {
+        alert('Folder picker is supported in Chrome / Edge on Desktop.');
+        return;
+      }
+      try {
+        selectedDirHandle = await window.showDirectoryPicker({ mode: 'readwrite' });
+        driveBadge.textContent = `📁 ${selectedDirHandle.name}`;
+        driveBadge.style.color = '#10b981';
+        driveStatusText.innerHTML = `✅ Saving directly into folder: <b>${escapeHtml(selectedDirHandle.name)}</b>`;
+      } catch (err) {
+        if (err.name !== 'AbortError') alert('Could not open folder: ' + err.message);
+      }
+    };
+
+    btnConnectDrive.onclick = () => {
+      const clientId = driveClientIdInput.value.trim();
+      if (!clientId) {
+        alert('Please paste a Google OAuth Client ID (e.g. 123456-abc.apps.googleusercontent.com).');
+        return;
+      }
+      if (clientId.includes('@') || !clientId.endsWith('.apps.googleusercontent.com')) {
+        alert('You entered an email address or invalid ID! Here you must paste a Google OAuth Client ID ending in ".apps.googleusercontent.com" (from Google Cloud Console). Or use the green "Choose Save Folder" button above for zero-setup Google Drive sync!');
+        return;
+      }
+      localStorage.setItem('meetrec_gdrive_client_id', clientId);
+      if (typeof google === 'undefined' || !google.accounts) {
+        alert('Google Identity library is still loading or blocked by network. Check internet and try again.');
+        return;
+      }
+      tokenClient = google.accounts.oauth2.initTokenClient({
+        client_id: clientId,
+        scope: 'https://www.googleapis.com/auth/drive.file',
+        callback: (resp) => {
+          if (resp.error) {
+            alert('Google Drive login failed: ' + resp.error);
+            return;
+          }
+          googleAccessToken = resp.access_token;
+          driveBadge.textContent = '✅ Connected';
+          driveBadge.style.color = '#10b981';
+          driveStatusText.innerHTML = '✅ <b>Google Drive Active!</b> All saved parts will auto-upload to your Drive.';
+          btnConnectDrive.textContent = 'Reconnect';
+        }
+      });
+      tokenClient.requestAccessToken({ prompt: 'consent' });
+    };
+
+    async function uploadBlobToDrive(blob, filename, statusSpan) {
+      if (!googleAccessToken) return;
+      statusSpan.textContent = '☁️ Uploading to Drive...';
+      try {
+        const metadata = { name: filename, mimeType: blob.type || 'video/webm' };
+        const form = new FormData();
+        form.append('metadata', new Blob([JSON.stringify(metadata)], { type: 'application/json' }));
+        form.append('file', blob);
+
+        const res = await fetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart', {
+          method: 'POST',
+          headers: { Authorization: 'Bearer ' + googleAccessToken },
+          body: form
+        });
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        statusSpan.textContent = '✅ Saved to Google Drive';
+        statusSpan.style.color = '#10b981';
+      } catch (err) {
+        statusSpan.textContent = '⚠️ Drive upload failed (kept in Downloads)';
+        statusSpan.style.color = '#fbbf24';
+      }
+    }
+
+    // Join URL + QR (auto-use Wi-Fi LAN IP when accessed via localhost)
+    let joinUrl = `${location.origin}/join/${ROOM_ID}`;
+    fetch('/api/info')
+      .then(r => r.json())
+      .then(info => {
+        if (location.hostname === 'localhost' || location.hostname === '127.0.0.1') {
+          joinUrl = `${info.protocol}://${info.lanIp}:${info.port}/join/${ROOM_ID}`;
+        }
+        document.getElementById('joinUrlText').textContent = joinUrl;
+        if (info.protocol !== 'https') {
+          const warn = document.getElementById('httpsWarn');
+          warn.innerHTML = '⚠️ Running on <b>HTTP</b>. Phones need <b>HTTPS</b> for microphone access.';
+          warn.style.display = 'block';
+        }
+        return fetch(`/api/qr?url=${encodeURIComponent(joinUrl)}`);
+      })
+      .then(r => r.json())
+      .then(d => { if (d.dataUrl) document.getElementById('qrImg').src = d.dataUrl; });
+
+    document.getElementById('btnCopyUrl').onclick = async () => {
+      await navigator.clipboard.writeText(joinUrl);
+      const btn = document.getElementById('btnCopyUrl');
+      btn.textContent = '✅ Copied!';
+      setTimeout(() => btn.textContent = '📋 Copy Join Link', 1500);
+    };
+
+    // Media & Audio Mixer State
+    let localStream = null;
+    let audioCtx = null;
+    let mixerDest = null;
+    let speakerAnalyser = null;
+    let audienceAnalyser = null;
+    let audienceSourceNode = null;
+    let audienceHallGain = null;
+    let camEnabled = true;
+    let micEnabled = true;
+
+    // Recording State
+    let mediaRecorder = null;
+    let recordedChunks = [];
+    let isRecording = false;
+    let isPaused = false;
+    let partNumber = 0;
+    let recSeconds = 0;
+    let recTimerInterval = null;
+    let splitTimerInterval = null;
+
+    // WebRTC Peers
+    let activeAudiencePc = null;
+    let activeAudienceId = null;
+    const listenerPcs = new Map();
+
+    function playChime() {
+      if (!audioCtx) return;
+      try {
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(880, audioCtx.currentTime);
+        osc.frequency.exponentialRampToValueAtTime(1320, audioCtx.currentTime + 0.12);
+        gain.gain.setValueAtTime(0.15, audioCtx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + 0.35);
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+        osc.start();
+        osc.stop(audioCtx.currentTime + 0.36);
+      } catch (e) {}
+    }
+
+    // 1. Setup Camera & Mic
+    btnInit.onclick = async () => {
+      try {
+        localStream = await navigator.mediaDevices.getUserMedia({
+          video: { width: { ideal: 1280 }, height: { ideal: 720 } },
+          audio: {
+            echoCancellation: true,
+            noiseSuppression: true,
+            autoGainControl: true
+          }
+        });
+
+        previewVideo.srcObject = localStream;
+        videoPlaceholder.style.display = 'none';
+
+        audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        mixerDest = audioCtx.createMediaStreamDestination();
+
+        const spkSrc = audioCtx.createMediaStreamSource(localStream);
+        speakerAnalyser = audioCtx.createAnalyser();
+        speakerAnalyser.fftSize = 256;
+        spkSrc.connect(speakerAnalyser);
+        spkSrc.connect(mixerDest);
+
+        audienceHallGain = audioCtx.createGain();
+        audienceHallGain.gain.value = chkPlayHall.checked ? 1.0 : 0.0;
+        audienceHallGain.connect(audioCtx.destination);
+
+        spkStatus.textContent = 'Live';
+        btnInit.disabled = true;
+        btnInit.textContent = '✅ Camera & Mic Ready';
+        btnRecord.disabled = false;
+        btnToggleCam.disabled = false;
+        btnToggleMic.disabled = false;
+
+        startMeterLoop();
+      } catch (err) {
+        alert('Camera/Mic access denied or unavailable: ' + err.message);
+      }
+    };
+
+    // Independent Camera Toggle (for Breaks)
+    btnToggleCam.onclick = () => {
+      if (!localStream) return;
+      camEnabled = !camEnabled;
+      localStream.getVideoTracks().forEach(t => t.enabled = camEnabled);
+      btnToggleCam.textContent = camEnabled ? '📹 Camera: ON' : '🚫 Camera: OFF (Break)';
+      btnToggleCam.className = camEnabled ? '' : 'btn-amber';
+      camOffOverlay.style.display = camEnabled ? 'none' : 'flex';
+    };
+
+    // Independent Speaker Mic Toggle (for Breaks)
+    btnToggleMic.onclick = () => {
+      if (!localStream) return;
+      micEnabled = !micEnabled;
+      localStream.getAudioTracks().forEach(t => t.enabled = micEnabled);
+      btnToggleMic.textContent = micEnabled ? '🎤 Speaker Mic: ON' : '🔇 Speaker Mic: MUTED';
+      btnToggleMic.className = micEnabled ? '' : 'btn-red';
+      spkStatus.textContent = micEnabled ? 'Live' : 'Muted';
+    };
+
+    chkPlayHall.onchange = () => {
+      if (audienceHallGain) {
+        audienceHallGain.gain.value = chkPlayHall.checked ? 1.0 : 0.0;
+      }
+    };
+
+    function startMeterLoop() {
+      const data = new Uint8Array(128);
+      function tick() {
+        if (speakerAnalyser && micEnabled) {
+          speakerAnalyser.getByteFrequencyData(data);
+          const avg = data.reduce((a, b) => a + b, 0) / data.length;
+          spkMeter.style.width = Math.min(100, avg * 2.2) + '%';
+        } else {
+          spkMeter.style.width = '0%';
+        }
+        if (audienceAnalyser) {
+          audienceAnalyser.getByteFrequencyData(data);
+          const avg = data.reduce((a, b) => a + b, 0) / data.length;
+          audMeter.style.width = Math.min(100, avg * 2.2) + '%';
+        } else {
+          audMeter.style.width = '0%';
+        }
+        requestAnimationFrame(tick);
+      }
+      tick();
+    }
+
+    // 2. Recording + Auto-Save Parts
+    function startNewRecorderSegment() {
+      if (!localStream || !mixerDest) return;
+      partNumber += 1;
+      partBadge.textContent = `Part #${partNumber}`;
+      recordedChunks = [];
+
+      const mixedStream = new MediaStream([
+        ...localStream.getVideoTracks(),
+        ...mixerDest.stream.getAudioTracks()
+      ]);
+
+      const mimeType = MediaRecorder.isTypeSupported('video/webm;codecs=vp8,opus')
+        ? 'video/webm;codecs=vp8,opus'
+        : 'video/webm';
+
+      mediaRecorder = new MediaRecorder(mixedStream, { mimeType, videoBitsPerSecond: 1800000 });
+      mediaRecorder.ondataavailable = (e) => {
+        if (e.data && e.data.size > 0) recordedChunks.push(e.data);
+      };
+      mediaRecorder.onstop = () => {
+        const blob = new Blob(recordedChunks, { type: mimeType });
+        saveRecordedPart(blob, partNumber);
+      };
+      mediaRecorder.start(1000);
+    }
+
+    async function saveRecordedPart(blob, num) {
+      if (blob.size === 0) return;
+      const url = URL.createObjectURL(blob);
+      const ts = new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-');
+      const filename = `MeetRec_Part${num}_${ts}.webm`;
+
+      let savedToFolder = false;
+      if (selectedDirHandle) {
+        try {
+          const fileHandle = await selectedDirHandle.getFileHandle(filename, { create: true });
+          const writable = await fileHandle.createWritable();
+          await writable.write(blob);
+          await writable.close();
+          savedToFolder = true;
+        } catch (err) {
+          console.error('Folder write failed, falling back to download:', err);
+        }
+      }
+
+      if (!savedToFolder) {
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = filename;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+      }
+
+      const sizeMB = (blob.size / (1024 * 1024)).toFixed(2);
+      if (savedList.querySelector('div')?.textContent.includes('No recording parts')) {
+        savedList.innerHTML = '';
+      }
+      const item = document.createElement('div');
+      item.className = 'saved-item';
+      const driveSpan = document.createElement('span');
+      driveSpan.style.fontSize = '0.78rem';
+      driveSpan.style.color = savedToFolder ? '#10b981' : 'var(--muted)';
+      driveSpan.textContent = googleAccessToken
+        ? '☁️ Queued...'
+        : (savedToFolder ? `📁 Saved to ${selectedDirHandle.name}` : '💾 Saved to Downloads');
+
+      item.innerHTML = `<span>🎬 ${filename} (${sizeMB} MB)</span>`;
+      const rightWrap = document.createElement('div');
+      rightWrap.style.display = 'flex';
+      rightWrap.style.gap = '10px';
+      rightWrap.style.alignItems = 'center';
+      rightWrap.appendChild(driveSpan);
+      const dlLink = document.createElement('a');
+      dlLink.href = url;
+      dlLink.download = filename;
+      dlLink.textContent = 'Download';
+      rightWrap.appendChild(dlLink);
+      item.appendChild(rightWrap);
+      savedList.prepend(item);
+
+      if (googleAccessToken) {
+        uploadBlobToDrive(blob, filename, driveSpan);
+      }
+    }
+
+    function rotatePart() {
+      if (!isRecording || !mediaRecorder) return;
+      mediaRecorder.stop();
+      startNewRecorderSegment();
+    }
+
+    function formatTime(secs) {
+      const h = String(Math.floor(secs / 3600)).padStart(2, '0');
+      const m = String(Math.floor((secs % 3600) / 60)).padStart(2, '0');
+      const s = String(secs % 60).padStart(2, '0');
+      return `${h}:${m}:${s}`;
+    }
+
+    btnRecord.onclick = () => {
+      if (!localStream) return;
+      isRecording = true;
+      isPaused = false;
+      recSeconds = 0;
+      partNumber = 0;
+      startNewRecorderSegment();
+
+      recBadge.className = 'badge rec';
+      btnRecord.disabled = true;
+      btnPauseRec.disabled = false;
+      btnPauseRec.textContent = '⏸️ Pause Recording';
+      btnSaveNow.disabled = false;
+      btnStop.disabled = false;
+
+      recTimerInterval = setInterval(() => {
+        if (!isPaused) {
+          recSeconds += 1;
+          recTimerEl.textContent = `REC ${formatTime(recSeconds)}`;
+        }
+      }, 1000);
+
+      const mins = parseInt(chunkIntervalSelect.value, 10) || 30;
+      splitTimerInterval = setInterval(rotatePart, mins * 60 * 1000);
+    };
+
+    btnPauseRec.onclick = () => {
+      if (!mediaRecorder || !isRecording) return;
+      if (!isPaused) {
+        mediaRecorder.pause();
+        isPaused = true;
+        recBadge.className = 'badge paused';
+        recTimerEl.textContent = `PAUSED ${formatTime(recSeconds)}`;
+        btnPauseRec.textContent = '▶️ Resume Recording';
+        statusBanner.className = 'status-banner on-break';
+        bannerText.textContent = '⏸️ On Short Break (Recording Paused)';
+        bannerSub.textContent = 'Click Resume Recording when back';
+      } else {
+        mediaRecorder.resume();
+        isPaused = false;
+        recBadge.className = 'badge rec';
+        btnPauseRec.textContent = '⏸️ Pause Recording';
+        statusBanner.className = 'status-banner';
+        bannerText.textContent = '🟢 Session Active — Speaker is Talking';
+        bannerSub.textContent = 'Audience can raise hand anytime';
+      }
+    };
+
+    chunkIntervalSelect.onchange = () => {
+      if (isRecording) {
+        clearInterval(splitTimerInterval);
+        const mins = parseInt(chunkIntervalSelect.value, 10) || 30;
+        splitTimerInterval = setInterval(rotatePart, mins * 60 * 1000);
+      }
+    };
+
+    btnSaveNow.onclick = () => {
+      rotatePart();
+    };
+
+    btnStop.onclick = () => {
+      isRecording = false;
+      isPaused = false;
+      clearInterval(recTimerInterval);
+      clearInterval(splitTimerInterval);
+      if (mediaRecorder && mediaRecorder.state !== 'inactive') {
+        mediaRecorder.stop();
+      }
+      recBadge.className = 'badge';
+      recTimerEl.textContent = 'STOPPED';
+      btnRecord.disabled = false;
+      btnPauseRec.disabled = true;
+      btnSaveNow.disabled = true;
+      btnStop.disabled = true;
+    };
+
+    // 3. Socket.io Room & Queue Events
+    socket.on('connect', () => {
+      socket.emit('host-join', { roomId: ROOM_ID });
+    });
+
+    modeSelect.onchange = () => {
+      socket.emit('host-set-mode', { roomId: ROOM_ID, mode: modeSelect.value });
+    };
+
+    socket.on('hand-raised', () => { playChime(); });
+    socket.on('speaker-started', () => { playChime(); });
+    socket.on('speaker-ended', () => { cleanupActiveAudienceWebRTC(); });
+
+    socket.on('room-state', (state) => {
+      participantBadge.textContent = `👥 ${state.participantCount} Connected`;
+      modeSelect.value = state.mode;
+
+      if (state.activeSpeaker) {
+        statusBanner.className = 'status-banner question-live';
+        bannerText.textContent = `🙋 Question from: ${state.activeSpeaker.name}`;
+        bannerSub.textContent = state.activeSpeaker.location === 'online' ? 'Online Participant' : 'In-Hall Participant';
+        activeSpeakerBox.classList.add('live');
+        activeSpeakerBox.innerHTML = `
+          <div>
+            <strong>🎤 ${escapeHtml(state.activeSpeaker.name)}</strong>
+            <span class="loc-tag ${state.activeSpeaker.location}">${state.activeSpeaker.location}</span>
+          </div>
+          <button class="btn-red" onclick="endActiveSpeaker()">End Question</button>
+        `;
+        audStatus.textContent = state.activeSpeaker.name;
+      } else if (!isPaused) {
+        statusBanner.className = 'status-banner';
+        bannerText.textContent = '🟢 Session Active — Speaker is Talking';
+        bannerSub.textContent = 'Audience can raise hand anytime';
+        activeSpeakerBox.classList.remove('live');
+        activeSpeakerBox.innerHTML = '<span style="color:var(--muted);">No one is asking a question right now.</span>';
+        audStatus.textContent = 'Idle';
+      }
+
+      queueCount.textContent = `${state.queue.length} waiting`;
+      if (state.queue.length === 0) {
+        queueList.innerHTML = '<div style="color:var(--muted); font-size:0.88rem;">Queue is empty.</div>';
+      } else {
+        queueList.innerHTML = state.queue.map((q, idx) => `
+          <div class="queue-item">
+            <div>
+              <strong>#${idx + 1} ${escapeHtml(q.name)}</strong>
+              <span class="loc-tag ${q.location}">${q.location}</span>
+            </div>
+            <div style="display:flex; gap:6px;">
+              <button class="btn-green" style="padding:5px 10px;" onclick="allowSpeaker('${q.id}')">Allow</button>
+              <button style="padding:5px 10px;" onclick="skipQueue('${q.id}')">Skip</button>
+            </div>
+          </div>
+        `).join('');
+      }
+    });
+
+    window.allowSpeaker = (targetId) => socket.emit('host-allow-speaker', { roomId: ROOM_ID, targetId });
+    window.skipQueue = (targetId) => socket.emit('host-skip-queue', { roomId: ROOM_ID, targetId });
+    window.endActiveSpeaker = () => {
+      socket.emit('host-end-speaker', { roomId: ROOM_ID });
+      cleanupActiveAudienceWebRTC();
+    };
+
+    // 4. WebRTC
+    function cleanupActiveAudienceWebRTC() {
+      if (activeAudiencePc) { activeAudiencePc.close(); activeAudiencePc = null; }
+      activeAudienceId = null;
+      if (audienceSourceNode) { try { audienceSourceNode.disconnect(); } catch (e) {} audienceSourceNode = null; }
+      audienceAnalyser = null;
+      remoteAudioSink.srcObject = null;
+    }
+
+    socket.on('listener-joined', async ({ listenerId }) => {
+      if (!localStream || !chkStreamOnline.checked) return;
+      await sendSpeakerAudioToListener(listenerId);
+    });
+
+    socket.on('listener-left', ({ listenerId }) => {
+      const pc = listenerPcs.get(listenerId);
+      if (pc) { pc.close(); listenerPcs.delete(listenerId); }
+    });
+
+    async function sendSpeakerAudioToListener(listenerId) {
+      if (listenerPcs.has(listenerId)) listenerPcs.get(listenerId).close();
+      const pc = new RTCPeerConnection(ICE_CONFIG);
+      listenerPcs.set(listenerId, pc);
+
+      localStream.getAudioTracks().forEach(track => pc.addTrack(track, localStream));
+
+      pc.onicecandidate = (e) => {
+        if (e.candidate) {
+          socket.emit('webrtc-signal', {
+            targetId: listenerId,
+            purpose: 'speaker-listen',
+            signal: { candidate: e.candidate }
+          });
+        }
+      };
+
+      const offer = await pc.createOffer();
+      await pc.setLocalDescription(offer);
+      socket.emit('webrtc-signal', {
+        targetId: listenerId,
+        purpose: 'speaker-listen',
+        signal: { sdp: pc.localDescription }
+      });
+    }
+
+    socket.on('webrtc-signal', async ({ fromId, signal, purpose }) => {
+      if (purpose === 'speaker-listen') {
+        const pc = listenerPcs.get(fromId);
+        if (!pc) return;
+        if (signal.sdp) await pc.setRemoteDescription(new RTCSessionDescription(signal.sdp));
+        else if (signal.candidate) await pc.addIceCandidate(new RTCIceCandidate(signal.candidate));
+        return;
+      }
+
+      if (purpose === 'audience-speak') {
+        if (signal.sdp && signal.sdp.type === 'offer') {
+          cleanupActiveAudienceWebRTC();
+          activeAudienceId = fromId;
+          const pc = new RTCPeerConnection(ICE_CONFIG);
+          activeAudiencePc = pc;
+
+          pc.onicecandidate = (e) => {
+            if (e.candidate) {
+              socket.emit('webrtc-signal', {
+                targetId: fromId,
+                purpose: 'audience-speak',
+                signal: { candidate: e.candidate }
+              });
+            }
+          };
+
+          pc.ontrack = (e) => {
+            const remoteStream = e.streams[0];
+            remoteAudioSink.srcObject = remoteStream;
+            remoteAudioSink.play().catch(() => {});
+
+            if (audioCtx && mixerDest) {
+              audienceSourceNode = audioCtx.createMediaStreamSource(remoteStream);
+              audienceAnalyser = audioCtx.createAnalyser();
+              audienceAnalyser.fftSize = 256;
+              audienceSourceNode.connect(audienceAnalyser);
+              audienceSourceNode.connect(mixerDest);
+              if (audienceHallGain) audienceSourceNode.connect(audienceHallGain);
+            }
+          };
+
+          await pc.setRemoteDescription(new RTCSessionDescription(signal.sdp));
+          const answer = await pc.createAnswer();
+          await pc.setLocalDescription(answer);
+          socket.emit('webrtc-signal', {
+            targetId: fromId,
+            purpose: 'audience-speak',
+            signal: { sdp: pc.localDescription }
+          });
+        } else if (signal.candidate && activeAudiencePc && fromId === activeAudienceId) {
+          await activeAudiencePc.addIceCandidate(new RTCIceCandidate(signal.candidate));
+        }
+      }
+    });
+
+    function escapeHtml(str) {
+      return String(str).replace(/[&<>"']/g, m => ({
+        '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+      }[m]));
+    }
+  </script>
+</body>
+</html>
